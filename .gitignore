@@ -3,3 +3,4 @@ datasets/
 *.ckpt
 __pycache__/
 *.tar.gz
+results/
