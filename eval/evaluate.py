@@ -1,15 +1,19 @@
 """
 evaluation script
 
-Run from the repo root:
+run from the repo root:
   python -m eval.evaluate --split val  # baselines only
   python -m eval.evaluate --split test --frames 2 4 8 # framecount 
 
-to eval the trained model, whoever working on the ML part shud fill in load_model_predict_fn() below
+to eval the trained model, load_model_predict_fn() below loads the ArrowModel checkpoint
 (load checkpoint -> return a function batch -> xyz_pred [B, Q, 3]), then:
   python -m eval.evaluate --split test --checkpoint path/to/model.pt
+  python -m eval.evaluate --split test --checkpoint path/to/model.pt --set use_plucker=true use_time=true  # if the ckpt didnt save its cfg
 
-Results are printed as a markdown table and saved to results/<split>.json.
+model predictions get scale aligned to the ground truth per sample by default bc the training loss
+is scale invariant (it normalizes pred and target by their mean norm). use --no_align_scale for raw preds
+
+res r gonna be printed as a markdown table and saved to results/<split>.json.
 
 """
 
@@ -29,8 +33,78 @@ def static_baseline(batch):
 BASELINES = {"static": static_baseline}
 
 
-def load_model_predict_fn(checkpoint, device="cpu"):
-    raise NotImplementedError("Member 3: fill in load_model_predict_fn() for your model")
+def parse_overrides(pairs):
+    """['use_plucker=true', 'dim=256'] -> {'use_plucker': True, 'dim': 256}"""
+    from dataclasses import fields
+    from config import Config
+    types = {f.name: type(f.default) for f in fields(Config)}
+    out = {}
+    for p in pairs or []:
+        k, v = p.split("=", 1)
+        if k not in types:
+            raise ValueError(f"unknown config field '{k}'")
+        if types[k] is bool:
+            out[k] = v.lower() in ("1", "true", "yes")
+        else:
+            out[k] = types[k](v)
+
+    return out
+
+
+def load_model_predict_fn(checkpoint, overrides=None, align_scale=True):
+    """Load the ArrowModel and return: batch -> xyz_pred [B, Q, 3] (on CPU)."""
+    from dataclasses import fields
+    import torch
+    from config import Config, prepare_batch
+    try:
+        from model.arrow import ArrowModel
+    except ImportError:
+        from arrow import ArrowModel
+
+    ckpt = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    cfg = Config()
+    names = {f.name for f in fields(Config)}
+
+    #find the weights and (if saved) the training config inside the checkpoint
+    state = ckpt
+    if isinstance(ckpt, dict):
+        for key in ("model", "state_dict", "model_state_dict"):
+            if isinstance(ckpt.get(key), dict):
+                state = ckpt[key]
+                break
+        saved = ckpt.get("cfg", ckpt.get("config"))
+        if saved is not None:
+            items = saved.items() if isinstance(saved, dict) else vars(saved).items()
+            for k, v in items:
+                if k in names:
+                    setattr(cfg, k, v)
+    for k, v in (overrides or {}).items():
+        setattr(cfg, k, v)
+    cfg.__post_init__()
+
+    #strip prefixes added by DataParallel / torch.compile
+    state = {k.replace("module.", "").replace("_orig_mod.", ""): v for k, v in state.items()}
+
+    model = ArrowModel(cfg)
+    model.load_state_dict(state)
+    model.to(cfg.device).eval()
+    print(f"loaded model: dim={cfg.dim} enc_depth={cfg.enc_depth} dec_depth={cfg.dec_depth} "
+          f"use_plucker={cfg.use_plucker} use_time={cfg.use_time} image_norm={cfg.image_norm} "
+          f"device={cfg.device} align_scale={align_scale}")
+
+    def predict(batch):
+        b = prepare_batch(batch, cfg)
+        with torch.no_grad():
+            pred = model(b)["coordinates"].float()
+        if align_scale:
+            # same normalization as the training loss: match mean point distance per sample
+            gt = b["xyz_target"].float()
+            s = gt.norm(dim=-1).mean(1, keepdim=True) / pred.norm(dim=-1).mean(1, keepdim=True).clamp(min=1e-6)
+            
+            pred = pred * s.unsqueeze(-1)
+        return pred.cpu()
+
+    return predict
 
 
 def evaluate(predict_fn, loader, query_filter=None):
@@ -66,12 +140,16 @@ def main():
     ap.add_argument("--num_samples", type=int, default=50)
     ap.add_argument("--stride", type=int, default=5)
     ap.add_argument("--checkpoint", default=None)
+    ap.add_argument("--set", nargs="*", default=[],
+                    help="model config overrides, e.g. use_plucker=true use_time=true")
+    ap.add_argument("--no_align_scale", action="store_true")
 
     args = ap.parse_args()
 
     methods = dict(BASELINES)
     if args.checkpoint:
-        methods["model"] = load_model_predict_fn(args.checkpoint)
+        methods["model"] = load_model_predict_fn(
+            args.checkpoint, parse_overrides(args.set), align_scale=not args.no_align_scale)
 
     results = {}
     for n in args.frames:
