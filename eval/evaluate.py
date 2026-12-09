@@ -96,12 +96,12 @@ def load_model_predict_fn(checkpoint, overrides=None, align_scale=True):
         b = prepare_batch(batch, cfg)
         with torch.no_grad():
             pred = model(b)["coordinates"].float()
-        if align_scale:
-            # same normalization as the training loss: match mean point distance per sample
-            gt = b["xyz_target"].float()
-            s = gt.norm(dim=-1).mean(1, keepdim=True) / pred.norm(dim=-1).mean(1, keepdim=True).clamp(min=1e-6)
+            if align_scale:
+                # same as train.py's aligned_l2: match median point distance per sample
+                gt = b["xyz_target"].float()
+                s = gt.norm(dim=-1).median(1, keepdim=True).values / pred.norm(dim=-1).median(1, keepdim=True).values.clamp(min=1e-6)
             
-            pred = pred * s.unsqueeze(-1)
+                pred = pred * s.unsqueeze(-1)
         return pred.cpu()
 
     return predict
