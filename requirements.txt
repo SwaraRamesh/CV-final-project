@@ -1,0 +1,16 @@
+# Core
+torch>=2.1
+torchvision>=0.16
+numpy>=1.24
+pillow>=9.0
+
+# Baselines (LK optical flow + triangulation)
+opencv-python-headless>=4.8
+
+# Visualization / figures
+matplotlib>=3.7
+plotly>=5.18
+
+# Training utilities (Members 2/3)
+tensorboard>=2.14
+tqdm>=4.66

@@ -25,6 +25,12 @@ last 10% test), so train and test clips never share frames.
 Extra key:
   xyz_source [Q, 3] float32 -- the point's position at the SOURCE time, in the
   reference camera's coordinates. The static baseline just predicts this.
+
+Extra track keys (added by Member 4 for the linear baseline + track viewer):
+  xyz_track        [Q, N, 3] float32 -- the point at EVERY frame time, ref cam coords
+  track_visibility [Q, N]    float32 -- visible at each frame
+  track_valid      [Q, N]    float32 -- GT reliable at each frame
+These are GT, so the model must never read them (see docs/INTERFACE.md).
 """
 
 import glob
@@ -171,6 +177,13 @@ class PointOdysseyClips:
 
         visibility = sc.visibs[frames[q_tgt], q_pt].astype(np.float32)
 
+        # full track of each query point at all N frames, in the same ref cam coords
+        # (used by the linear-motion baseline and the track viewer, never by the model)
+        X_all = sc.trajs_3d[frames][:, q_pt]  # [N, Q, 3]
+        xyz_track = (np.einsum("qij,nqj->qni", R, X_all) + t[:, None, :]).astype(np.float32)  # [Q, N, 3]
+        track_visibility = sc.visibs[frames][:, q_pt].T.astype(np.float32)  # [Q, N]
+        track_valid = sc.valids[frames][:, q_pt].T.astype(np.float32)  # [Q, N]
+
         return {
             "images": images,
             "cam_poses": cam_poses,
@@ -184,6 +197,9 @@ class PointOdysseyClips:
             "xyz_target": xyz_target,
             "visibility": visibility,
             "xyz_source": xyz_source,
+            "xyz_track": xyz_track,
+            "track_visibility": track_visibility,
+            "track_valid": track_valid,
         }
 
 
@@ -217,6 +233,13 @@ def sanity_check(core, num_samples=3):
         errs.append(np.linalg.norm(p - s["query_uv"][m], axis=1))
     errs = np.concatenate(errs)
     print(f"reprojection check on {len(errs)} queries: median {np.median(errs):.3f} px, " f"max {errs.max():.3f} px  (should be close to 0)")
+
+    # xyz_track must agree with xyz_target / xyz_source at the query's own frames
+    s = core.get_sample(0)
+    q = np.arange(len(s["query_tgt_idx"]))
+    d_tgt = np.abs(s["xyz_track"][q, s["query_tgt_idx"]] - s["xyz_target"]).max()
+    d_src = np.abs(s["xyz_track"][q, s["query_src_idx"]] - s["xyz_source"]).max()
+    print(f"track check: max |track - target| {d_tgt:.2e}, max |track - source| {d_src:.2e}  (should be 0)")
 
     return errs
 

@@ -17,16 +17,13 @@ import argparse
 import json
 import os
 
+from baselines import get_baselines
+from baselines.simple import static_oracle as static_baseline  # noqa: F401 (old name, kept for imports)
 from eval.metrics import MetricAccumulator, format_table, to_numpy
 
-
-
-def static_baseline(batch):
-    """Assume the point does not move: predict its position at the source time."""
-    return batch["xyz_source"]
-
-
-BASELINES = {"static": static_baseline}
+# const_depth, static_oracle, linear_oracle, triangulation (see baselines/)
+# experiments/run_ablations.py refits the depth prior on the train split
+BASELINES = get_baselines()
 
 
 def load_model_predict_fn(checkpoint, device="cpu"):
