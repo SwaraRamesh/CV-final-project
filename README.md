@@ -22,7 +22,7 @@ Data goes in `datasets/` (gitignored):
 | `docs/INTERFACE.md` | all | **the shared contract**: batch keys, shapes, conventions, model output |
 | `data/dummy_loader.py` | Elsa | random tensors in the agreed format |
 | `data/pointodyssey_loader.py` | Elsa | real loader: frames, crops, queries, splits, GT tracks |
-| `eval/metrics.py`, `eval/evaluate.py` | Elsa | metrics, and the `load_model_predict_fn` hook (Member 3 fills this in) |
+| `eval/metrics.py`, `eval/evaluate.py` | Elsa | metrics, eval script, and `load_model_predict_fn` (loads the trained model) |
 | `model/` (to come) | Swara / Sreenija | encoder, multi-view transformer, query decoder, losses, training |
 | `baselines/` | Noah | `const_depth`, `triangulation` (LK + DLT), `static_oracle`, `linear_oracle` |
 | `experiments/run_ablations.py` | Noah + Elsa | frames / stride / query-type ablations -> `results/ablations_<split>.{json,md}` |
@@ -41,5 +41,6 @@ python -m viz.viewer3d --root datasets/pointodyssey/sample --split val --method 
 python -m viz.figures  --root datasets/pointodyssey/sample --split test --method triangulation --clips 0
 ```
 
-Add `--checkpoint path/to/model.pt` to any of the last four to include the trained model once
-`eval/evaluate.py:load_model_predict_fn` is filled in.
+Add `--checkpoint path/to/model.pt` to any of the last four to include the trained model
+(`eval/evaluate.py:load_model_predict_fn` needs the model code, `config.py` and `model/arrow.py`,
+in the repo).

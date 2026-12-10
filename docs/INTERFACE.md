@@ -61,8 +61,8 @@ out["vis"]   # [B,Q]   visibility logit                              (optional)
 - It must accept any `N` (2, 4 or 8) and any `Q` at test time. The viewer sends
   `Q = num_tracks * N` queries to draw full tracks.
 
-For eval, Member 3 fills in `eval/evaluate.py:load_model_predict_fn(checkpoint)`,
-which returns `predict_fn(batch) -> xyz_pred [B,Q,3]` (torch or numpy). The
+For eval, `eval/evaluate.py:load_model_predict_fn(checkpoint)` loads the trained model
+and returns `predict_fn(batch) -> xyz_pred [B,Q,3]` (torch or numpy). The
 experiment runner, viewer and figure scripts all use that one function.
 
 ## 4. Baseline contract
