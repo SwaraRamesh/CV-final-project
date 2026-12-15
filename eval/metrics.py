@@ -1,10 +1,12 @@
 """
 evaluation metrics
 
-all errors are 3d Euclidean(L2)distances between predicted and groundtruth positions, in the ref cams coordinates
+all errors are given as the 3d Euclidean(L2)distances between predicted and groundtruth positions, in the reference  cams coordinates
 
 Reported nums:
   mean_l2 / median_l2:average and median 3D error (scene units)
+
+  scaled by median
 
   acc@T:fraction of queries with error< T scene units
 
